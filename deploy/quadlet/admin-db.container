@@ -1,0 +1,78 @@
+# Admin DB (auth_admins) - MariaDB on the shared admin-panel network.
+#
+# Reachable ONLY from other containers on admin-panel.network, as host
+# "admin-db" port 3306. There is deliberately no PublishPort=: nothing outside
+# the host (and nothing on the host outside Podman) can connect to it. Because
+# the connection never leaves that private network, the backend connects
+# without TLS: set ADMIN_DB_HOST=admin-db and ADMIN_DB_SSL=false in backend.env.
+#
+# Before the first start:
+#   1. Create %h/.config/admin-panel/db.env from deploy/db.env.example
+#      (chmod 600). Its MARIADB_DATABASE/USER/PASSWORD must match
+#      ADMIN_DB_NAME/USER/PASSWORD in backend.env.
+#   2. Replace CHANGE_ME_REPO_DIR below with the absolute path of the backend
+#      repo checkout on the server - normally /srv/admin-panel-project/backend
+#      (deploy/deploy.sh's PROJECT_ROOT + /backend). Quadlet does not expand
+#      shell or environment variables in Volume=, hence a placeholder rather
+#      than a variable. The file must be readable by the rootless user.
+#
+# First start on an empty volume: the image creates MARIADB_DATABASE and
+# MARIADB_USER, then runs db/schema/admin.sql (schema only, no data) into that
+# database. This happens ONLY while /var/lib/mysql is empty - later changes to
+# admin.sql never touch an existing database. To bring the data across,
+# import a mariadb-dump of the old DB after that first start, e.g.:
+#   gunzip -c dump.sql.gz | podman exec -i admin-db sh -c \
+#     'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" exec mariadb -uroot "$MARIADB_DATABASE"'
+# (the dump's DROP TABLE IF EXISTS statements replace the empty tables).
+#
+# Only db/schema/admin.sql is mounted, not the whole db/schema/ folder:
+# the image runs every .sql file it finds there, and accounts.sql belongs to
+# the flexisip DB, not this one.
+#
+# Healthcheck: healthcheck.sh authenticates as a healthcheck user that the
+# image creates during that first initialisation. That works because this
+# volume is always initialised by the image itself - never copy an existing
+# data directory into it.
+#
+# Backups: deploy/backup-db.sh, run daily by deploy/systemd/admin-db-backup.timer.
+
+[Unit]
+Description=Linphone admin panel database (MariaDB)
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+ContainerName=admin-db
+# Production was 11.8.6; the 11.8 tag follows 11.8.x patch releases.
+Image=docker.io/library/mariadb:11.8
+Network=admin-panel.network
+PodmanArgs=--memory=512m --cpus=1
+EnvironmentFile=%h/.config/admin-panel/db.env
+# Named volume (podman volume name: admin-db-data), created on first use and
+# kept across container restarts, re-creates and image updates. Removing it
+# deletes the database.
+Volume=admin-db-data:/var/lib/mysql
+# z: SELinux relabel so the container may read the file; a no-op on hosts
+# without SELinux (e.g. Ubuntu/AppArmor).
+Volume=CHANGE_ME_REPO_DIR/db/schema/admin.sql:/docker-entrypoint-initdb.d/admin.sql:ro,z
+HealthCmd=healthcheck.sh --connect --innodb_initialized
+HealthInterval=30s
+HealthTimeout=5s
+HealthRetries=3
+# The first start initialises the data directory and loads the schema, which
+# takes longer than a normal start.
+HealthStartPeriod=60s
+HealthOnFailure=restart
+# The unit only becomes "active" once the healthcheck passes (Podman 5.0+),
+# so admin-backend's After=admin-db.service waits for a DB that is actually
+# accepting connections, not just a started container.
+Notify=healthy
+
+[Service]
+Restart=always
+# With Notify=healthy, startup lasts until the first passing healthcheck;
+# allow for a slow first initialisation before systemd gives up.
+TimeoutStartSec=300
+
+[Install]
+WantedBy=default.target

@@ -10,11 +10,41 @@
 # FRONTEND_DIR=../../frontend.
 #
 # Env files are NOT committed: the backend reads ../.env (see .env.example),
-# the frontend reads <FRONTEND_DIR>/.env.
+# the frontend reads <FRONTEND_DIR>/.env, admin-db reads ./db.env (copy
+# db.env.example). For the backend to use this admin-db, set in ../.env:
+#   ADMIN_DB_HOST=admin-db  ADMIN_DB_PORT=3306  ADMIN_DB_SSL=false
+# and ADMIN_DB_NAME/USER/PASSWORD matching MARIADB_DATABASE/USER/PASSWORD.
+#
+# admin-db, like production, publishes no port. The schema
+# (../db/schema/admin.sql) is loaded only when the admin-db-data volume is
+# empty; `podman compose down -v` deletes the volume and starts over.
 #
 # Production does not use this file - see deploy/quadlet/.
 
 services:
+  admin-db:
+    # Same as deploy/quadlet/admin-db.container - see that file for details.
+    image: docker.io/library/mariadb:11.8
+    container_name: admin-db
+    env_file:
+      - ./db.env
+    volumes:
+      - admin-db-data:/var/lib/mysql
+      # Only admin.sql: the image runs every .sql file in this folder, and
+      # accounts.sql belongs to the flexisip DB.
+      - ../db/schema/admin.sql:/docker-entrypoint-initdb.d/admin.sql:ro,z
+    mem_limit: 512m
+    cpus: 1
+    restart: unless-stopped
+    networks:
+      - admin-panel-net
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
   backend:
     build:
       context: ..
@@ -29,6 +59,10 @@ services:
     mem_limit: 512m
     cpus: 1
     restart: unless-stopped
+    # Wait for admin-db's healthcheck, like Notify=healthy + After= in Quadlet.
+    depends_on:
+      admin-db:
+        condition: service_healthy
     networks:
       - admin-panel-net
     dns:
@@ -79,3 +113,6 @@ services:
 networks:
   admin-panel-net:
     driver: bridge
+
+volumes:
+  admin-db-data:

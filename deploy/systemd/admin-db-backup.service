@@ -1,0 +1,19 @@
+# Runs deploy/backup-db.sh once (triggered daily by admin-db-backup.timer).
+# Plain systemd user unit - not Quadlet. Install instructions are at the top
+# of deploy/backup-db.sh. Replace CHANGE_ME_REPO_DIR with the backend repo
+# path on the server (normally /srv/admin-panel-project/backend); systemd
+# does not expand shell variables in ExecStart=.
+#
+# A failed backup leaves this unit in the "failed" state:
+#   systemctl --user status admin-db-backup.service
+
+[Unit]
+Description=Back up the admin DB (auth_admins) from the admin-db container
+# Ordering only, no Wants=/Requires=: a backup must not start a DB that was
+# stopped on purpose. If admin-db isn't running, the script fails (and so
+# does this unit).
+After=admin-db.service
+
+[Service]
+Type=oneshot
+ExecStart=CHANGE_ME_REPO_DIR/deploy/backup-db.sh

@@ -1,0 +1,17 @@
+# Daily trigger for admin-db-backup.service. Enable with:
+#   systemctl --user enable --now admin-db-backup.timer
+# Persistent=true: if the host was off (or the user manager not running) at
+# the scheduled time, the backup runs as soon as it's back.
+
+[Unit]
+Description=Daily admin DB backup
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+# Spread the start a little so it doesn't coincide exactly with other
+# midnight jobs.
+RandomizedDelaySec=15m
+
+[Install]
+WantedBy=timers.target

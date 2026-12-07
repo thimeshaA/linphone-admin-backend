@@ -5,11 +5,19 @@
 # EnvironmentFile: created by hand on the server, never committed (variables
 # listed in .env.example). %h is the rootless user's home directory.
 # chmod 600 it. Environment= below overrides values from that file.
+#
+# Admin DB: the admin-db container (admin-db.container). Requires=/After=
+# start it first; since admin-db uses Notify=healthy, the backend starts only
+# once the DB is accepting connections. Requires= also means stopping or
+# restarting admin-db (including a healthcheck restart) stops or restarts the
+# backend. The flexisip DB is still remote and unaffected.
 
 [Unit]
 Description=Linphone admin panel backend
 Wants=network-online.target
 After=network-online.target
+Requires=admin-db.service
+After=admin-db.service
 
 [Container]
 ContainerName=admin-backend

@@ -1,11 +1,13 @@
 # Rootless Quadlet units for production. Install as the service user:
 #   cp deploy/quadlet/* ~/.config/containers/systemd/
 #   systemctl --user daemon-reload
-#   systemctl --user start admin-backend.service admin-frontend.service
+#   systemctl --user start admin-db.service admin-backend.service admin-frontend.service
+# (admin-db.container needs its repo path filled in first - see that file.)
 # Run `loginctl enable-linger <user>` once so the units start at boot without a login.
 #
-# Shared network for admin-backend and admin-frontend (podman network name:
-# systemd-admin-panel). The frontend reaches the backend as admin-backend:4000.
+# Shared network for admin-db, admin-backend and admin-frontend (podman
+# network name: systemd-admin-panel). The backend reaches the DB as
+# admin-db:3306; the frontend reaches the backend as admin-backend:4000.
 
 [Network]
 Driver=bridge

@@ -1,6 +1,28 @@
 require('dotenv').config({ quiet: true });
 const mysql = require('mysql2/promise');
 
+// ADMIN_DB_SSL controls TLS on the admin DB connection.
+//
+// "true" (or unset/empty - the default): connect over TLS with
+// verifyIdentity, which checks that the server certificate actually belongs
+// to ADMIN_DB_HOST, not just that it's signed by a CA mysql2/Node trusts.
+// rejectUnauthorized is mysql2's default (true), so an untrusted or
+// self-signed certificate is rejected as well. Use this for any admin DB
+// reached over a real network.
+//
+// "false": no TLS. Only for the admin-db container on the private Podman
+// network (deploy/quadlet/admin-db.container), which publishes no port and
+// has no certificate.
+//
+// Any other value throws at startup: a typo like "flase" should fail loudly
+// rather than quietly pick one of the two behaviours.
+function adminSslOption(value) {
+  const v = (value ?? '').trim().toLowerCase();
+  if (v === '' || v === 'true') return { verifyIdentity: true };
+  if (v === 'false') return undefined;
+  throw new Error(`Invalid ADMIN_DB_SSL value "${value}" - expected "true" or "false"`);
+}
+
 const flexisipPool = mysql.createPool({
   host: process.env.FLEXISIP_DB_HOST,
   port: process.env.FLEXISIP_DB_PORT,
@@ -24,14 +46,7 @@ const adminPool = mysql.createPool({
   // strings, which would silently break arithmetic like balance comparisons
   // and the owed-accounts calculation.
   decimalNumbers: true,
-  // ADMIN_DB_HOST is a real domain (test.kryptoline.com) now serving a
-  // trusted (Let's Encrypt) cert for MySQL connections, so this both
-  // encrypts the connection and, via verifyIdentity, confirms the
-  // certificate actually belongs to that host - not just that it's signed
-  // by a CA mysql2/Node trusts. rejectUnauthorized defaults to true
-  // (mysql2's own default, not set here), so an untrusted/self-signed cert
-  // is already rejected regardless.
-  ssl: { verifyIdentity: true },
+  ssl: adminSslOption(process.env.ADMIN_DB_SSL),
 });
 
-module.exports = { flexisipPool, adminPool };
+module.exports = { flexisipPool, adminPool, adminSslOption };
